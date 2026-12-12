@@ -291,3 +291,17 @@ for tid, fav in list(st.session_state.favs.items()):
 st.sidebar.subheader("History 🕘")
 for h in reversed(st.session_state.history[-10:]):
     st.sidebar.write(h)
+components.html(
+    """
+    <script>
+    function hideBadge() {
+        window.top.document.querySelectorAll('[href*="streamlit.io"]').forEach(function (e) {
+            e.style.display = "none";
+        });
+    }
+    hideBadge();
+    setInterval(hideBadge, 1000);
+    </script>
+    """,
+    height=0,
+)
