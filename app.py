@@ -27,8 +27,29 @@ div.stButton > button:hover { border-color: #1DB954; color: #1DB954; background:
 </style>
 """, unsafe_allow_html=True)
 
-songs = pd.read_csv("spotify.csv")
+
+@st.cache_data
+def load_songs():
+    df = pd.read_csv("languages.csv")
+    df.columns = [c.strip().lower() for c in df.columns]
+    df = df.rename(columns={"artist_name": "artists", "artist": "artists"})
+    return df
+
+
+songs = load_songs()
+
+need = ["track_id", "track_name", "artists", "valence", "energy", "language"]
+missing = [c for c in need if c not in songs.columns]
+if missing:
+    st.error("These columns are missing in languages.csv: " + ", ".join(missing))
+    st.stop()
+
+songs = songs.dropna(subset=need)
 songs = songs.drop_duplicates(subset=["track_name", "artists"])
+if "year" in songs.columns:
+    songs["year"] = pd.to_numeric(songs["year"], errors="coerce")
+
+all_languages = sorted(songs["language"].unique())
 
 QUEUE = 5
 
@@ -54,16 +75,6 @@ moods = {
     "dance": (0.8, 0.95),
     "morning": (0.75, 0.5),
     "mass": (0.55, 0.9),
-}
-
-languages = {
-    "tamil": ["Anirudh", "A.R. Rahman", "A. R. Rahman", "AR Rahman", "Yuvan", "Harris Jayaraj", "Sid Sriram", "Ilaiyaraaja", "Santhosh Narayanan", "D. Imman", "G.V. Prakash", "G. V. Prakash", "GV Prakash", "G.V.Prakash", "Vijay Antony", "Hiphop Tamizha", "HipHop Tamizha", "Hip Hop Tamizha", "Sam C.S.", "Ghibran", "Leon James", "Sean Roldan", "Justin Prabhakaran", "Vidyasagar", "Bharadwaj", "Srikanth Deva", "Haricharan", "Karthik", "Chinmayi", "Vijay Prakash", "Hariharan", "S. P. Balasubrahmanyam", "S.P. Balasubrahmanyam", "S. Janaki", "K. J. Yesudas", "Swarnalatha", "Shweta Mohan", "Andrea Jeremiah", "Benny Dayal", "Pradeep Kumar", "Jonita Gandhi", "Dhanush", "Silambarasan", "Mahesh Vinayakam", "Vivek - Mervin", "Govind Vasantha", "Nivas K Prasanna", "Anthony Daasan", "Yazin Nizar"],
-    "hindi": ["Arijit Singh", "Pritam", "Badshah", "Neha Kakkar", "Shreya Ghoshal", "Atif Aslam", "Jubin Nautiyal", "Sonu Nigam", "Kumar Sanu", "Lata Mangeshkar", "Kishore Kumar", "Mohit Chauhan", "Darshan Raval", "Armaan Malik", "Vishal Mishra", "B Praak", "Amit Trivedi"],
-    "telugu": ["Devi Sri Prasad", "Thaman", "M.M. Keeravani", "Anurag Kulkarni", "Sid Sriram", "Ram Miriyala", "Kaala Bhairava", "Mickey J Meyer", "Chandrabose"],
-    "malayalam": ["Sushin Shyam", "Vineeth Sreenivasan", "K.S. Chithra", "Gopi Sundar", "Vidyasagar", "M. Jayachandran", "Bijibal", "Shaan Rahman", "Hesham Abdul Wahab", "Jakes Bejoy", "Sithara Krishnakumar"],
-    "punjabi": ["Diljit Dosanjh", "Sidhu Moose Wala", "AP Dhillon", "Karan Aujla", "Guru Randhawa", "Jassie Gill", "Gippy Grewal"],
-    "english": ["Ed Sheeran", "Taylor Swift", "The Weeknd", "Dua Lipa", "Justin Bieber", "Billie Eilish", "Coldplay", "Adele", "Bruno Mars", "Ariana Grande", "Imagine Dragons", "Post Malone"],
-    "korean": ["BTS", "BLACKPINK", "TWICE", "Stray Kids", "NewJeans", "SEVENTEEN"],
 }
 
 keywords = {
@@ -107,13 +118,6 @@ def pick(df, valence, energy):
     df["distance"] = abs(df["valence"] - valence) + abs(df["energy"] - energy)
     top = df.sort_values("distance").head(count * 3)
     return top.sample(min(count, len(top)))
-
-
-def suggest_genres(df, valence, energy):
-    df = df.copy()
-    df["distance"] = abs(df["valence"] - valence) + abs(df["energy"] - energy)
-    top = df.sort_values("distance").head(300)
-    return top["track_genre"].value_counts().head(5).index.tolist()
 
 
 @st.cache_data
@@ -171,10 +175,18 @@ if "favs" not in st.session_state:
 
 # ---------- Filters ----------
 with st.container(border=True):
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3, c4 = st.columns(4)
     mood = c1.selectbox("What's your mood?", list(moods.keys()))
-    chosen = c2.multiselect("Language (leave empty for all)", list(languages.keys()))
-    count = c3.slider("How many songs?", 5, 30, 10)
+    chosen = c2.multiselect(
+        "Language (leave empty for all)",
+        all_languages,
+        default=[l for l in all_languages if l == "Tamil"],
+    )
+    if "year" in songs.columns:
+        era = c3.selectbox("Release period", ["Any", "2020 and later", "2010 to 2019", "Before 2010"])
+    else:
+        era = "Any"
+    count = c4.slider("How many songs?", 5, 30, 10)
     text = st.text_input("Or type how you feel (optional)")
 
 detected = detect(text)
@@ -184,28 +196,24 @@ if detected:
 
 valence, energy = moods[active]
 
-lang_pool = songs
+pool = songs
 if chosen:
-    names = []
-    for lang in chosen:
-        names += languages[lang]
-    lang_pool = songs[songs["artists"].str.contains("|".join(names), case=False, na=False)]
-
-suggested = suggest_genres(lang_pool, valence, energy)
-genre = st.radio("Recommended genres 🎧", ["all"] + suggested, horizontal=True)
-
-pool = lang_pool
-if genre != "all":
-    pool = lang_pool[lang_pool["track_genre"] == genre]
+    pool = pool[pool["language"].isin(chosen)]
+if era == "2020 and later":
+    pool = pool[pool["year"] >= 2020]
+elif era == "2010 to 2019":
+    pool = pool[(pool["year"] >= 2010) & (pool["year"] < 2020)]
+elif era == "Before 2010":
+    pool = pool[pool["year"] < 2010]
 
 st.caption(str(len(pool)) + " songs available")
 
-settings = (active, genre, tuple(chosen), count)
+settings = (active, tuple(chosen), era, count)
 
 if st.button("Refresh 🔄") or st.session_state.get("settings") != settings:
     st.session_state.settings = settings
     if pool.empty:
-        st.warning("No songs found for this combination. Try a different language or mood.")
+        st.warning("No songs found for this combination. Try a different language, mood or period.")
     else:
         st.session_state.list = pick(pool, valence, energy)
         st.session_state.now = None
@@ -222,7 +230,7 @@ with st.expander("🔍 Song search (find similar songs)"):
             choice = st.selectbox("Which song?", labels)
             if st.button("Show similar songs"):
                 row = found.iloc[labels.index(choice)]
-                others = lang_pool[lang_pool["track_id"] != row["track_id"]]
+                others = songs[songs["track_id"] != row["track_id"]]
                 st.session_state.now = row
                 st.session_state.history.append(choice)
                 st.session_state.list = pick(others, row["valence"], row["energy"])
@@ -291,17 +299,3 @@ for tid, fav in list(st.session_state.favs.items()):
 st.sidebar.subheader("History 🕘")
 for h in reversed(st.session_state.history[-10:]):
     st.sidebar.write(h)
-components.html(
-    """
-    <script>
-    function hideBadge() {
-        window.top.document.querySelectorAll('[href*="streamlit.io"]').forEach(function (e) {
-            e.style.display = "none";
-        });
-    }
-    hideBadge();
-    setInterval(hideBadge, 1000);
-    </script>
-    """,
-    height=0,
-)
