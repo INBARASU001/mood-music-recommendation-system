@@ -160,7 +160,7 @@ def youtube_player(first_id, next_ids):
 
 # ---------- Header ----------
 st.markdown(
-    '<div class="hero"><h1>🎵 MoodTunes</h1><p>Un mood sollu, un songs naanga tharom</p></div>',
+    '<div class="hero"><h1>🎵 MoodTunes</h1><p>Tell us your mood, we\'ll pick the songs</p></div>',
     unsafe_allow_html=True,
 )
 
@@ -172,10 +172,10 @@ if "favs" not in st.session_state:
 # ---------- Filters ----------
 with st.container(border=True):
     c1, c2, c3 = st.columns(3)
-    mood = c1.selectbox("Un mood enna?", list(moods.keys()))
-    chosen = c2.multiselect("Language enna? (empty na ellaam)", list(languages.keys()))
-    count = c3.slider("Evlo songs venum?", 5, 30, 10)
-    text = st.text_input("Illa un feeling-a type pannu (optional)")
+    mood = c1.selectbox("What's your mood?", list(moods.keys()))
+    chosen = c2.multiselect("Language (leave empty for all)", list(languages.keys()))
+    count = c3.slider("How many songs?", 5, 30, 10)
+    text = st.text_input("Or type how you feel (optional)")
 
 detected = detect(text)
 active = detected or mood
@@ -198,29 +198,29 @@ pool = lang_pool
 if genre != "all":
     pool = lang_pool[lang_pool["track_genre"] == genre]
 
-st.caption(str(len(pool)) + " songs kidaikkum")
+st.caption(str(len(pool)) + " songs available")
 
 settings = (active, genre, tuple(chosen), count)
 
 if st.button("Refresh 🔄") or st.session_state.get("settings") != settings:
     st.session_state.settings = settings
     if pool.empty:
-        st.warning("Andha combination-ku songs illa. Vera language / mood try pannu.")
+        st.warning("No songs found for this combination. Try a different language or mood.")
     else:
         st.session_state.list = pick(pool, valence, energy)
         st.session_state.now = None
 
 # ---------- Song search ----------
-with st.expander("🔍 Song search (similar songs kidaikkum)"):
-    query = st.text_input("Oru song peru type pannu")
+with st.expander("🔍 Song search (find similar songs)"):
+    query = st.text_input("Type a song name")
     if query:
         found = songs[songs["track_name"].str.contains(query, case=False, na=False, regex=False)].head(10)
         if found.empty:
-            st.warning("Andha song kidaikkala")
+            st.warning("Song not found")
         else:
             labels = [r["track_name"] + " - " + r["artists"] for _, r in found.iterrows()]
-            choice = st.selectbox("Entha song?", labels)
-            if st.button("Similar songs kaattu"):
+            choice = st.selectbox("Which song?", labels)
+            if st.button("Show similar songs"):
                 row = found.iloc[labels.index(choice)]
                 others = lang_pool[lang_pool["track_id"] != row["track_id"]]
                 st.session_state.now = row
@@ -235,7 +235,7 @@ if "list" in st.session_state:
     with left:
         st.subheader("Now Playing 🎧")
         if st.session_state.now is None:
-            st.info("Right side la oru song click pannu ▶")
+            st.info("Click a song on the right to play ▶")
         else:
             now = st.session_state.now
             st.markdown(
@@ -244,7 +244,7 @@ if "list" in st.session_state:
                 unsafe_allow_html=True,
             )
 
-            use_spotify = st.checkbox("Spotify-la kelu", key="sp")
+            use_spotify = st.checkbox("Listen on Spotify", key="sp")
             video = find_video(now["track_name"], now["artists"])
 
             if video and not use_spotify:
@@ -255,24 +255,24 @@ if "list" in st.session_state:
                     if v and v != video:
                         next_ids.append(v)
                         next_names.append(r["track_name"] + " - " + r["artists"])
-                st.caption("YouTube-la paadudhu ▶ (song mudinja adutha song thaanaa varum)")
+                st.caption("Playing on YouTube ▶ (the next song plays automatically)")
                 youtube_player(video, next_ids)
                 if next_names:
                     st.write("**Up next ⏭**")
                     for n in next_names:
                         st.write("• " + n)
             elif on_spotify(now["track_id"]):
-                st.caption("Spotify-la irukku ✅ (full song paada Spotify login pannanum)")
+                st.caption("Available on Spotify ✅ (log in to Spotify to hear the full song)")
                 components.iframe("https://open.spotify.com/embed/track/" + now["track_id"], height=152)
             else:
-                st.warning("Video kidaikkala")
+                st.warning("Video not found")
 
-            if st.button("❤️ Favorite-la sethuko", key="addfav"):
+            if st.button("❤️ Add to favorites", key="addfav"):
                 st.session_state.favs[now["track_id"]] = now.to_dict()
-                st.toast("Favorite-la serthuten ❤️")
+                st.toast("Added to favorites ❤️")
 
     with right:
-        st.subheader("Click panni paadu ▶")
+        st.subheader("Click to play ▶")
         for i, row in st.session_state.list.iterrows():
             if st.button(row["track_name"] + " - " + row["artists"], key=str(i)):
                 st.session_state.now = row
